@@ -1,3 +1,26 @@
+# ⚠️ WARNING: UNOFFICIAL "VIBE-CODED" FORK — USE AT YOUR OWN RISK
+
+> **This is an unofficial fork of [restic](https://github.com/restic/restic)
+> that adds experimental features not present in upstream restic (notably
+> `restic backup --migrate`, described [below](#in-place-backup-of-archive-files-this-fork-only)).**
+>
+> **This fork was developed substantially with the help of AI coding agents
+> ("vibe coding"). While the added code is tested by the fork's maintainer,
+> it has NOT been audited or reviewed by the upstream restic project or by
+> any independent security or code reviewer.**
+>
+> **We do NOT recommend using this fork for important data without first
+> testing it thoroughly on a non-critical copy of your data, running
+> `restic check` on the resulting snapshots, and verifying that
+> `restic restore` reproduces every file byte-for-byte, including
+> permissions and timestamps.**
+>
+> **If your data is critical, use the
+> [official restic releases](https://restic.net) instead.**
+>
+> By using this fork you accept all associated risks. The upstream project
+> does not support, endorse or review this fork.
+
 [![Documentation](https://readthedocs.org/projects/restic/badge/?version=latest)](https://restic.readthedocs.io/en/latest/?badge=latest)
 [![Build Status](https://github.com/restic/restic/workflows/test/badge.svg)](https://github.com/restic/restic/actions?query=workflow%3Atest)
 [![Go Report Card](https://goreportcard.com/badge/github.com/restic/restic)](https://goreportcard.com/report/github.com/restic/restic)
