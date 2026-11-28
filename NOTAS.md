@@ -429,3 +429,51 @@ comparables). La dedup por contenido de restic evita reescribir datos repetidos.
   + total de saltos) y frase en el changelog.
 - QA: gofmt/vet limpios, tests fs+cmd/restic, `-race` verde, lint 0, RST ok,
   cross-builds ok.
+
+### A13 — chunker configurable en `init`
+- Contexto: estudio de deduplicación (2026-11-28) — la dedup es "todo o
+  nada por chunk" (~1 MiB de media), así que con cambios pequeños/dispersos
+  (dumps casi iguales) la dedup cae a ~9 %; con chunks de 128 KiB sube a
+  ~36 % (simulado con el chunker real de restic). El tamaño de chunk era
+  fijo: `chunker.NewBase(pol)` sin opciones en `internal/repository/chunker.go`.
+- Qué hice:
+  - `restic.ChunkerParams{MinSize, MaxSize, AverageBits}` + validación
+    (cero = defaults; los tres juntos; min ≥ 64 B por la ventana;
+    min < max; bits 8–24; 2^bits dentro de [min, max]).
+  - `Config` gana `chunker_min_size`/`chunker_max_size`/
+    `chunker_average_bits` con `omitempty` → repos viejos sin cambios y
+    binarios upstream ignoran los campos.
+  - Cadena `cmd_init → global.CreateRepository → repository.Init →
+    restic.CreateConfig` recibe los parámetros; `newChunkerFactory` pasa
+    `chunker.WithBaseBoundaries`/`WithBaseAverageBits` (también en
+    `Reset()`, que el archiver usa entre ficheros) y `MaxChunkSize()`
+    devuelve el máx. configurado.
+  - Flags en `init`: `--chunker-min`, `--chunker-max`, `--chunker-avg-bits`
+    (con ayuda); `--copy-chunker-params` copia ahora los tamaños junto con
+    el polinomio (y rechaza combinarlos con flags explícitas).
+- Tests: `TestCreateConfigChunkerParams` (round-trip JSON, omitempty, 9
+  combos inválidos); `TestChunkerDefaultParamsUnchanged` (regresión: sin
+  params los cortes son idénticos a `chunker.NewBase(pol)`);
+  `TestChunkerCustomParams` (config guardada, chunker del factory ==
+  referencia de la librería con los mismos parámetros, más chunks que el
+  default, `Reset()` conserva los límites); `TestChunkerInitRejectsInvalidParams`;
+  integración `TestInitChunkerSizes` (init con flags → config → backup →
+  2º backup no añade datos), `TestInitChunkerSizesInvalid` y
+  `TestInitCopyChunkerSizes` (copia tamaños + polinomio).
+- Docs/changelog: `030_preparing_a_new_repo.rst` (sección de opciones),
+  `045_working_with_repos.rst` (sección de dedup en `copy`), changelog
+  `pull-configurable-chunker`, sección en README del fork.
+- Nota: solo afecta a repos NUEVOS; no hay migración en sitio (los árboles
+  de snapshots viejos ya referencian los blobs con sus cortes; los
+  ficheros modificados tras el cambio se re-chunkean con los límites
+  nuevos y no deduplican contra sus chunks viejos).
+- QA: `golangci-lint run --new` 0 issues (los 3 issues del repo son
+  preexistentes en ficheros no tocados: s3_test, crypto, indexmap_test);
+  `go test -race` interno/restic 1.1 s, interno/repository 14.6 s,
+  interno/global 1.0 s, cmd/restic 109.9 s — todo ok; docutils sin
+  warnings nuevos en los 2 RST; cross-builds windows/darwin/linux ok;
+  E2E manual: init con flags + backup de los dos dumps del estudio →
+  19.89 MiB added (6.24 MiB stored) vs 28.54 MiB (9.09 MiB) con el
+  chunker default (−31 % de almacenamiento en el caso "dumps casi
+  iguales"); 2º backup deduplica (solo el fichero nuevo añadido:
+  1.12 MiB raw ≈ su región cambiada); `restic check` sin errores.

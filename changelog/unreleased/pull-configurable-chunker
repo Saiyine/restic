@@ -1,0 +1,14 @@
+Enhancement: add `--chunker-min`, `--chunker-max` and `--chunker-avg-bits` options to `init`
+Until now the chunker parameters were fixed: files were always split into
+chunks of 512 KiB to 8 MiB with an average of ~1 MiB, and there was no way
+to change that.
+`init` now accepts `--chunker-min`, `--chunker-max` and
+`--chunker-avg-bits` (average chunk size is 2^N bytes) to configure the
+chunk sizes of a new repository; the options must be given together.
+Smaller chunks improve deduplication when files differ only in small,
+scattered parts (for example repeated database dumps with a few modified
+bytes), at the cost of a larger repository index. The parameters are stored
+in the repository config (fields `chunker_min_size`, `chunker_max_size` and
+`chunker_average_bits`); repositories created without the options are
+unchanged, and `--copy-chunker-params` now copies the chunk sizes from the
+secondary repository together with the chunker polynomial.

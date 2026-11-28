@@ -462,8 +462,9 @@ func setupCache(s *repository.Repository, gopts Options, printer restic.Printer)
 	return nil
 }
 
-// CreateRepository a repository with the given version and chunker polynomial.
-func CreateRepository(ctx context.Context, gopts Options, version uint, chunkerPolynomial *chunker.Pol, printer restic.Printer) (*repository.Repository, error) {
+// CreateRepository a repository with the given version, chunker polynomial
+// and chunker size parameters.
+func CreateRepository(ctx context.Context, gopts Options, version uint, chunkerPolynomial *chunker.Pol, chunkerParams restic.ChunkerParams, printer restic.Printer) (*repository.Repository, error) {
 	if version < restic.MinRepoVersion || version > restic.MaxRepoVersion {
 		return nil, errors.Fatalf("only repository versions between %v and %v are allowed", restic.MinRepoVersion, restic.MaxRepoVersion)
 	}
@@ -490,7 +491,7 @@ func CreateRepository(ctx context.Context, gopts Options, version uint, chunkerP
 		return nil, err
 	}
 
-	err = s.Init(ctx, version, gopts.Password, chunkerPolynomial)
+	err = s.Init(ctx, version, gopts.Password, chunkerPolynomial, chunkerParams)
 	if err != nil {
 		return nil, errors.Fatalf("create key in repository at %s failed: %v", location.StripPassword(gopts.Backends, repo), err)
 	}

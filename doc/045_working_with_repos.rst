@@ -307,7 +307,12 @@ using the same chunker parameters as the source repository:
 
     $ restic -r /srv/restic-repo-copy init --from-repo /srv/restic-repo --copy-chunker-params
 
-Note that it is not possible to change the chunker parameters of an existing repository.
+Note that it is not possible to change the chunker parameters of an existing
+repository. This fork adds ``--chunker-min``, ``--chunker-max`` and
+``--chunker-avg-bits`` options to ``init`` to choose the chunk sizes of a
+*new* repository; ``--copy-chunker-params`` copies them from the source
+repository together with the polynomial, so repositories created this way
+also deduplicate against each other.
 
 
 Removing files from snapshots

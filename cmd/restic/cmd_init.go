@@ -47,12 +47,18 @@ type InitOptions struct {
 	global.SecondaryRepoOptions
 	CopyChunkerParameters bool
 	RepositoryVersion     string
+	ChunkerMinSize        uint
+	ChunkerMaxSize        uint
+	ChunkerAverageBits    int
 }
 
 func (opts *InitOptions) AddFlags(f *pflag.FlagSet) {
 	opts.SecondaryRepoOptions.AddFlags(f, "secondary", "to copy chunker parameters from")
 	f.BoolVar(&opts.CopyChunkerParameters, "copy-chunker-params", false, "copy chunker parameters from the secondary repository (useful with the copy command)")
 	f.StringVar(&opts.RepositoryVersion, "repository-version", "stable", "repository format version to use, allowed values are a format version, 'latest' and 'stable'")
+	f.UintVar(&opts.ChunkerMinSize, "chunker-min", 0, "minimum chunk size in bytes (default: 512 KiB); requires --chunker-max and --chunker-avg-bits")
+	f.UintVar(&opts.ChunkerMaxSize, "chunker-max", 0, "maximum chunk size in bytes (default: 8 MiB); requires --chunker-min and --chunker-avg-bits")
+	f.IntVar(&opts.ChunkerAverageBits, "chunker-avg-bits", 0, "average chunk size as exponent, i.e. 2^N bytes on average (default: 20, ~1 MiB); requires --chunker-min and --chunker-max")
 }
 
 func runInit(ctx context.Context, opts InitOptions, gopts global.Options, args []string, term ui.Terminal) error {
@@ -76,12 +82,12 @@ func runInit(ctx context.Context, opts InitOptions, gopts global.Options, args [
 		version = uint(v)
 	}
 
-	chunkerPolynomial, err := maybeReadChunkerPolynomial(ctx, opts, gopts, printer)
+	chunkerPolynomial, chunkerParams, err := readChunkerParameters(ctx, opts, gopts, printer)
 	if err != nil {
 		return err
 	}
 
-	s, err := global.CreateRepository(ctx, gopts, version, chunkerPolynomial, printer)
+	s, err := global.CreateRepository(ctx, gopts, version, chunkerPolynomial, chunkerParams, printer)
 	if err != nil {
 		return errors.Fatalf("%s", err)
 	}
@@ -90,6 +96,10 @@ func runInit(ctx context.Context, opts InitOptions, gopts global.Options, args [
 		printer.P("created restic repository %v at %s", s.Config().ID[:10], location.StripPassword(gopts.Backends, gopts.Repo))
 		if opts.CopyChunkerParameters && chunkerPolynomial != nil {
 			printer.P(" with chunker parameters copied from secondary repository")
+		}
+		if !chunkerParams.IsZero() {
+			printer.P(" with custom chunker sizes: min %d bytes, max %d bytes, avg 2^%d bytes",
+				chunkerParams.MinSize, chunkerParams.MaxSize, chunkerParams.AverageBits)
 		}
 		printer.P("")
 		printer.P("Please note that knowledge of your password is required to access")
@@ -108,26 +118,46 @@ func runInit(ctx context.Context, opts InitOptions, gopts global.Options, args [
 	return nil
 }
 
-func maybeReadChunkerPolynomial(ctx context.Context, opts InitOptions, gopts global.Options, printer restic.Printer) (*chunker.Pol, error) {
+// readChunkerParameters returns the chunker polynomial and size parameters
+// for the new repository. When --copy-chunker-params is set, both are copied
+// from the secondary repository (size parameters are zero for repositories
+// created without custom sizes). Otherwise, the polynomial is randomly
+// generated and the size parameters come from the --chunker-* flags.
+func readChunkerParameters(ctx context.Context, opts InitOptions, gopts global.Options, printer restic.Printer) (*chunker.Pol, restic.ChunkerParams, error) {
 	if opts.CopyChunkerParameters {
+		if opts.ChunkerMinSize != 0 || opts.ChunkerMaxSize != 0 || opts.ChunkerAverageBits != 0 {
+			return nil, restic.ChunkerParams{}, errors.Fatal("chunker size parameters cannot be given together with --copy-chunker-params")
+		}
+
 		otherGopts, _, err := opts.SecondaryRepoOptions.FillGlobalOpts(ctx, gopts, "secondary")
 		if err != nil {
-			return nil, err
+			return nil, restic.ChunkerParams{}, err
 		}
 
 		otherRepo, err := global.OpenRepository(ctx, otherGopts, printer)
 		if err != nil {
-			return nil, err
+			return nil, restic.ChunkerParams{}, err
 		}
 
-		pol := otherRepo.Config().ChunkerPolynomial
-		return &pol, nil
+		cfg := otherRepo.Config()
+		pol := cfg.ChunkerPolynomial
+		params := restic.ChunkerParams{
+			MinSize:     cfg.ChunkerMinSize,
+			MaxSize:     cfg.ChunkerMaxSize,
+			AverageBits: cfg.ChunkerAverageBits,
+		}
+		return &pol, params, nil
 	}
 
 	if opts.Repo != "" || opts.RepositoryFile != "" || opts.LegacyRepo != "" || opts.LegacyRepositoryFile != "" {
-		return nil, errors.Fatal("Secondary repository must only be specified when copying the chunker parameters")
+		return nil, restic.ChunkerParams{}, errors.Fatal("Secondary repository must only be specified when copying the chunker parameters")
 	}
-	return nil, nil
+
+	return nil, restic.ChunkerParams{
+		MinSize:     opts.ChunkerMinSize,
+		MaxSize:     opts.ChunkerMaxSize,
+		AverageBits: opts.ChunkerAverageBits,
+	}, nil
 }
 
 type initSuccess struct {

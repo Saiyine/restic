@@ -52,6 +52,16 @@ always resolve to the latest repository version. Have a look at the `design
 documentation <https://github.com/restic/restic/blob/master/doc/design.rst>`__
 for more details.
 
+This fork adds options to ``init`` to change the sizes of the chunks that
+files are split into before being stored: ``--chunker-min``,
+``--chunker-max`` and ``--chunker-avg-bits``. By default, restic uses
+chunks of 512 KiB to 8 MiB with an average of about 1 MiB. Smaller chunks
+improve deduplication when files differ only in small, scattered parts
+(for example repeated database dumps with a few modified bytes), at the
+cost of a larger repository index. The options must be given together and
+only apply to new repositories; ``--copy-chunker-params`` copies the chunk
+sizes from the secondary repository together with the polynomial.
+
 The below table shows which restic version is required to use a certain
 repository version, as well as notable features introduced in the various
 versions.

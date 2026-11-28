@@ -10,6 +10,56 @@ For detailed usage and installation instructions check out the [documentation](h
 
 You can ask questions in our [Discourse forum](https://forum.restic.net).
 
+# In-place backup of archive files (this fork only)
+
+This fork adds a `--migrate` option to the `backup` command that backs up
+the contents of archive files **in place, without extracting them to
+disk**:
+
+```sh
+restic backup --migrate data.zip --migrate data.tar.gz
+```
+
+Supported formats (each archive's format is detected from its content, and
+zip, 7z and tar archives can be combined freely in a single backup):
+
+- **zip** — stored and deflate-compressed entries
+- **7z** — the common compression methods (LZMA, LZMA2, Zstd, Deflate,
+  Bzip2, LZ4, Brotli, PPMD, Delta, the BCJ filters and stored data)
+- **tar** — plain, or compressed with gzip, xz, bzip2 or zstd; a
+  compressed file that does not contain a tar archive is backed up as a
+  single file named after the archive (e.g. `report.gz` becomes
+  `/report`)
+
+Entries are stored in the snapshot with the paths they have inside the
+archives, preserving permissions and timestamps. Entry contents are
+decompressed on the fly while the backup runs, so memory usage stays
+bounded no matter how large the archives are. `restic restore` reproduces
+the entries byte for byte, including symbolic links, hard links, the PAX
+`atime`/`ctime` records and the `SCHILY.xattr.*` extended attributes when
+the archive stores them. With `-v`, the backup prints one line per archive
+with the detected format and the number of entries indexed and skipped.
+
+This feature is **not part of upstream restic**; it is documented in the
+[backup documentation](doc/040_backup.rst) of this fork.
+
+# Configurable chunk sizes (this fork only)
+
+This fork adds `--chunker-min`, `--chunker-max` and `--chunker-avg-bits`
+options to `restic init` to choose the chunk sizes of a *new* repository.
+By default restic splits files into chunks of 512 KiB–8 MiB (average
+~1 MiB); these options make that configurable:
+
+```sh
+restic init --chunker-min 65536 --chunker-max 1048576 --chunker-avg-bits 17
+```
+
+Smaller chunks improve deduplication when files differ only in small,
+scattered parts (e.g. repeated database dumps with a few modified bytes),
+at the cost of a larger repository index. The options must be given
+together, and `--copy-chunker-params` now copies the chunk sizes from the
+secondary repository together with the chunker polynomial.
+
 ## Quick start
 
 Once you've [installed](https://restic.readthedocs.io/en/latest/020_installation.html) restic, start

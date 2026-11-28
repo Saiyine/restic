@@ -2,6 +2,7 @@ package restic
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -17,6 +18,53 @@ type Config struct {
 	Version           uint        `json:"version"`
 	ID                string      `json:"id"`
 	ChunkerPolynomial chunker.Pol `json:"chunker_polynomial"`
+
+	// Chunker size parameters (extension of this fork). Zero values mean
+	// the defaults: 512 KiB minimum, 8 MiB maximum and ~1 MiB average
+	// chunk size.
+	ChunkerMinSize     uint `json:"chunker_min_size,omitempty"`
+	ChunkerMaxSize     uint `json:"chunker_max_size,omitempty"`
+	ChunkerAverageBits int  `json:"chunker_average_bits,omitempty"`
+}
+
+// ChunkerParams are the size parameters for the content-defined chunker of a
+// new repository. Zero values select the library defaults: 512 KiB minimum,
+// 8 MiB maximum and an average chunk size of ~1 MiB (20 bits).
+type ChunkerParams struct {
+	MinSize     uint
+	MaxSize     uint
+	AverageBits int
+}
+
+// IsZero reports whether all parameters are zero (use the defaults).
+func (cp ChunkerParams) IsZero() bool {
+	return cp.MinSize == 0 && cp.MaxSize == 0 && cp.AverageBits == 0
+}
+
+// check validates the parameters. Zero values (defaults) are valid, but
+// partially specified or out-of-range values are rejected.
+func (cp ChunkerParams) check() error {
+	if cp.IsZero() {
+		return nil
+	}
+	if cp.MinSize == 0 || cp.MaxSize == 0 || cp.AverageBits == 0 {
+		return fmt.Errorf("chunker parameters must be given together: min size, max size and average bits")
+	}
+	// the chunker keeps a 64 byte sliding window; the min size must leave room for it
+	if cp.MinSize < 64 {
+		return fmt.Errorf("chunker min size must be at least 64 bytes, got %d", cp.MinSize)
+	}
+	if cp.MinSize >= cp.MaxSize {
+		return fmt.Errorf("chunker min size (%d) must be smaller than the max size (%d)", cp.MinSize, cp.MaxSize)
+	}
+	if cp.AverageBits < 8 || cp.AverageBits > 24 {
+		return fmt.Errorf("chunker average bits must be between 8 and 24 (average chunk size 2^N bytes), got %d", cp.AverageBits)
+	}
+	avg := uint(1) << uint(cp.AverageBits)
+	if avg < cp.MinSize || avg > cp.MaxSize {
+		return fmt.Errorf("average chunk size 2^%d (%d bytes) must be within the min and max chunk sizes (%d to %d bytes)", cp.AverageBits, avg, cp.MinSize, cp.MaxSize)
+	}
+	return nil
 }
 
 const MinRepoVersion = 1
@@ -27,12 +75,16 @@ const MaxRepoVersion = 2
 const StableRepoVersion = 2
 
 // CreateConfig creates a config file with a randomly selected polynomial and
-// ID.
-func CreateConfig(version uint, pol *chunker.Pol) (Config, error) {
+// ID. chunkerParams may be zero to select the default chunker sizes.
+func CreateConfig(version uint, pol *chunker.Pol, chunkerParams ChunkerParams) (Config, error) {
 	var (
 		err error
 		cfg Config
 	)
+
+	if err := chunkerParams.check(); err != nil {
+		return Config{}, err
+	}
 
 	if pol == nil {
 		cfg.ChunkerPolynomial, err = chunker.RandomPolynomial()
@@ -45,6 +97,10 @@ func CreateConfig(version uint, pol *chunker.Pol) (Config, error) {
 
 	cfg.ID = NewRandomID().String()
 	cfg.Version = version
+
+	cfg.ChunkerMinSize = chunkerParams.MinSize
+	cfg.ChunkerMaxSize = chunkerParams.MaxSize
+	cfg.ChunkerAverageBits = chunkerParams.AverageBits
 
 	debug.Log("New config: %#v", cfg)
 	return cfg, nil
