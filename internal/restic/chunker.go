@@ -3,8 +3,8 @@ package restic
 // Chunker splits file content into variable-length chunks.
 // Implementations are created by ChunkerFactory and reused across files via Reset.
 type Chunker interface {
-	// Reset reinitializes the chunker for a new file.
-	Reset()
+	// Reset reinitializes the chunker for a new file of the given size.
+	Reset(fileSize int64)
 	// NextSplitPoint scans buf for a chunk boundary.
 	// Returns index before which to split buf, or -1 if no boundary found in this buffer.
 	// This operation is stateful. All buffers passed to it until a split point is found

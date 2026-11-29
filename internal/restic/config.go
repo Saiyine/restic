@@ -25,6 +25,13 @@ type Config struct {
 	ChunkerMinSize     uint `json:"chunker_min_size,omitempty"`
 	ChunkerMaxSize     uint `json:"chunker_max_size,omitempty"`
 	ChunkerAverageBits int  `json:"chunker_average_bits,omitempty"`
+
+	// ChunkerSizeClasses enables the automatic size-class chunking policy:
+	// files smaller than 1 MiB are split into smaller chunks so that a few
+	// modified bytes do not invalidate the whole file (extension of this
+	// fork). The field is absent (false) in repositories that do not use
+	// the policy, including all repositories created by upstream restic.
+	ChunkerSizeClasses bool `json:"chunker_size_classes,omitempty"`
 }
 
 // ChunkerParams are the size parameters for the content-defined chunker of a
@@ -34,6 +41,9 @@ type ChunkerParams struct {
 	MinSize     uint
 	MaxSize     uint
 	AverageBits int
+	// SizeClasses enables the automatic size-class chunking policy for the
+	// new repository (see Config.ChunkerSizeClasses).
+	SizeClasses bool
 }
 
 // IsZero reports whether all parameters are zero (use the defaults).
@@ -101,6 +111,7 @@ func CreateConfig(version uint, pol *chunker.Pol, chunkerParams ChunkerParams) (
 	cfg.ChunkerMinSize = chunkerParams.MinSize
 	cfg.ChunkerMaxSize = chunkerParams.MaxSize
 	cfg.ChunkerAverageBits = chunkerParams.AverageBits
+	cfg.ChunkerSizeClasses = chunkerParams.SizeClasses
 
 	debug.Log("New config: %#v", cfg)
 	return cfg, nil

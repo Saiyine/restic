@@ -477,3 +477,66 @@ comparables). La dedup por contenido de restic evita reescribir datos repetidos.
   chunker default (−31 % de almacenamiento en el caso "dumps casi
   iguales"); 2º backup deduplica (solo el fichero nuevo añadido:
   1.12 MiB raw ≈ su región cambiada); `restic check` sin errores.
+
+### A14 — política automática de clases de tamaño de chunk
+- Contexto: la dedup es "todo o nada por chunk". Con el chunker default
+  (min 512 KiB) un fichero de 300 KiB es UN solo chunk: si cambia un
+  header de 200 B, se re-almacena el fichero entero (dedup 0 %). El
+  chunking "dinámico y automático" tiene una restricción dura (estudio):
+  la decisión debe ser función reproducible de propiedades estables del
+  fichero (NUNCA del estado del repo), o se rompe la dedup entre
+  ejecuciones. La única opción viable: política determinista por CLASE DE
+  TAMAÑO (el tamaño es estable entre runs).
+- Qué hice:
+  - Tiers en `internal/repository/chunker.go` (`sizeClasses`):
+    `< 64 KiB` → 16K/256K/15 bits; `< 1 MiB` → 32K/512K/16 bits;
+    `≥ 1 MiB` → parámetros base del repo (A13 o default). Un tier solo
+    se aplica si la política está activa y su media es MENOR que la del
+    base (si A13 ya es más fino, el tier se ignora).
+  - `restic.Chunker.Reset()` → `Reset(fileSize int64)`: el archiver
+    (`file_saver.go`) llama `chnker.Reset(int64(node.Size))` por fichero.
+    `node.Size` ya estaba calculado (`buildBasicNode`), sin `Stat()` extra.
+  - `Config.ChunkerSizeClasses bool` con `json:"chunker_size_classes,omitempty"`
+    (true escrito = activa; ausente = inactiva → repos viejos sin cambios,
+    binarios upstream ignoran el campo). `ChunkerParams.SizeClasses bool`
+    (la firma de `Repository.Init` no cambia).
+  - Flag `--no-chunker-size-classes` en `init` (activa por defecto en
+    repos nuevos); `--copy-chunker-params` copia la bandera (y rechaza
+    combinarla con `--no-chunker-size-classes`).
+  - `MaxChunkSize()` devuelve el máx. entre base y tiers aplicables
+    (pools de buffers con el tamaño correcto).
+  - `testRunInit` (helper compartido) inicializa con la política
+    desactivada: los tests upstream asumen blob counts exactos del
+    chunking de referencia y el nº de chunks de un fichero pequeño con
+    polinomio aleatorio es no determinista → los tests A14 activan la
+    política explícitamente.
+- Tests: `TestChunkerSizeClasses` (tier por clase vs. referencia de la
+  librería con el pol del repo + reproducibilidad: mismo fichero dos
+  veces = mismos cortes), `TestChunkerSizeClassesDisabled`,
+  `TestChunkerSizeClassesBaseFiner` (base 15 bits ignora tiers; base
+  16 bits usa solo el tier <64K; MaxChunkSize = máx del tier cuando
+  excede al base); config: `SizeClasses` en round-trip JSON + omitempty;
+  integración: `TestInitChunkerSizeClassesDefault` (true por defecto),
+  `TestInitChunkerSizeClassesDisabled`, `TestInitCopyChunkerSizeClasses`
+  (copia on→on y off→off), `TestInitCopyChunkerSizeClassesConflict`,
+  `TestBackupChunkerSizeClassesDedup` (6 ficheros 300 KiB + header
+  volátil: 2º backup re-añade SOLO el primer chunk, calculado exacto con
+  el polinomio real del repo — sin umbrales estadísticos; sin política,
+  re-añade el 100 %).
+- Docs/changelog: README (sección "Automatic chunk size classes"),
+  `030_preparing_a_new_repo.rst`, changelog `pull-chunker-size-classes`.
+- Nota: los tiers solo afectan a repos nuevos con la política activa; un
+  binario upstream contra ese repo ignora el campo y chunkea los ficheros
+  pequeños con el base (sin dedup contra los chunks del fork, una
+  generación).
+- QA: `golangci-lint run --new` 0 issues; `go test -race` internal/restic
+  1.1 s, internal/repository 17.5 s, internal/archiver 12.8 s,
+  cmd/restic 111.0 s — todo ok (el -race inicial pilló `TestDiff`/
+  `TestDiffJSON` por el cambio de default → arreglado con `testRunInit`
+  explicado arriba); docutils sin warnings nuevos en el RST tocado;
+  cross-builds windows/darwin/linux ok. E2E manual (binario nuevo):
+  fichero 300 KiB con 29 B cambiados en el header → 2º backup añade
+  46.3 KiB con la política (−85 %) vs 300.7 KiB sin ella (0 %); dumps
+  reales del estudio (30 MiB, ≥1 MiB → base) → 28.45 MiB added
+  (9.08 MiB stored), idéntico a la corrida A13 default; `restic check`
+  sin errores.

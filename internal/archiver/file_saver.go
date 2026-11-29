@@ -215,7 +215,7 @@ func (s *fileSaver) saveFile(ctx context.Context, chnker restic.Chunker, chunkSt
 		return
 	}
 
-	chnker.Reset()
+	chnker.Reset(int64(node.Size))
 	chunkState.reset()
 
 	node.Content = []restic.ID{}

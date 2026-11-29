@@ -50,6 +50,7 @@ type InitOptions struct {
 	ChunkerMinSize        uint
 	ChunkerMaxSize        uint
 	ChunkerAverageBits    int
+	NoChunkerSizeClasses  bool
 }
 
 func (opts *InitOptions) AddFlags(f *pflag.FlagSet) {
@@ -59,6 +60,7 @@ func (opts *InitOptions) AddFlags(f *pflag.FlagSet) {
 	f.UintVar(&opts.ChunkerMinSize, "chunker-min", 0, "minimum chunk size in bytes (default: 512 KiB); requires --chunker-max and --chunker-avg-bits")
 	f.UintVar(&opts.ChunkerMaxSize, "chunker-max", 0, "maximum chunk size in bytes (default: 8 MiB); requires --chunker-min and --chunker-avg-bits")
 	f.IntVar(&opts.ChunkerAverageBits, "chunker-avg-bits", 0, "average chunk size as exponent, i.e. 2^N bytes on average (default: 20, ~1 MiB); requires --chunker-min and --chunker-max")
+	f.BoolVar(&opts.NoChunkerSizeClasses, "no-chunker-size-classes", false, "disable the automatic chunk size classes for files smaller than 1 MiB")
 }
 
 func runInit(ctx context.Context, opts InitOptions, gopts global.Options, args []string, term ui.Terminal) error {
@@ -101,6 +103,9 @@ func runInit(ctx context.Context, opts InitOptions, gopts global.Options, args [
 			printer.P(" with custom chunker sizes: min %d bytes, max %d bytes, avg 2^%d bytes",
 				chunkerParams.MinSize, chunkerParams.MaxSize, chunkerParams.AverageBits)
 		}
+		if chunkerParams.SizeClasses {
+			printer.P(" with automatic chunk size classes for files smaller than 1 MiB")
+		}
 		printer.P("")
 		printer.P("Please note that knowledge of your password is required to access")
 		printer.P("the repository. Losing your password means that your data is")
@@ -128,6 +133,9 @@ func readChunkerParameters(ctx context.Context, opts InitOptions, gopts global.O
 		if opts.ChunkerMinSize != 0 || opts.ChunkerMaxSize != 0 || opts.ChunkerAverageBits != 0 {
 			return nil, restic.ChunkerParams{}, errors.Fatal("chunker size parameters cannot be given together with --copy-chunker-params")
 		}
+		if opts.NoChunkerSizeClasses {
+			return nil, restic.ChunkerParams{}, errors.Fatal("the chunker size class policy cannot be disabled together with --copy-chunker-params; it is copied from the secondary repository")
+		}
 
 		otherGopts, _, err := opts.SecondaryRepoOptions.FillGlobalOpts(ctx, gopts, "secondary")
 		if err != nil {
@@ -145,6 +153,7 @@ func readChunkerParameters(ctx context.Context, opts InitOptions, gopts global.O
 			MinSize:     cfg.ChunkerMinSize,
 			MaxSize:     cfg.ChunkerMaxSize,
 			AverageBits: cfg.ChunkerAverageBits,
+			SizeClasses: cfg.ChunkerSizeClasses,
 		}
 		return &pol, params, nil
 	}
@@ -157,6 +166,7 @@ func readChunkerParameters(ctx context.Context, opts InitOptions, gopts global.O
 		MinSize:     opts.ChunkerMinSize,
 		MaxSize:     opts.ChunkerMaxSize,
 		AverageBits: opts.ChunkerAverageBits,
+		SizeClasses: !opts.NoChunkerSizeClasses,
 	}, nil
 }
 

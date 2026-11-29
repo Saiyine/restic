@@ -1,0 +1,16 @@
+Enhancement: add automatic chunk size classes for small files to `init`
+Until now, every file was split into chunks of 512 KiB to 8 MiB. A small
+file (for example 300 KiB) that only changes in its first few hundred
+bytes (a timestamp or a header) is a single chunk, so the whole file is
+re-stored on every backup.
+New repositories of this fork now enable an automatic size class policy:
+files below 64 KiB are chunked with 16 KiB to 256 KiB (average 32 KiB)
+and files below 1 MiB with 32 KiB to 512 KiB (average 64 KiB), while
+larger files keep the repository's base chunker parameters. The decision
+depends only on the file size, which is stable across backup runs, so
+identical files are always split the same way and deduplication between
+snapshots is not affected. A size class is only applied when it is finer
+than the base parameters, and the policy can be disabled with the
+`--no-chunker-size-classes` option; the state is stored in the
+repository config (`chunker_size_classes`, omitted when disabled) and
+copied by `--copy-chunker-params`. Existing repositories are unchanged.

@@ -60,6 +60,31 @@ at the cost of a larger repository index. The options must be given
 together, and `--copy-chunker-params` now copies the chunk sizes from the
 secondary repository together with the chunker polynomial.
 
+# Automatic chunk size classes (this fork only)
+
+By default, restic splits every file into chunks of 512 KiB–8 MiB. That
+works well for large files, but a 300 KiB file that only changes in its
+first few hundred bytes (a timestamp, a sequence number, a header) is a
+single chunk, so the whole file is re-stored on every backup.
+
+This fork adds an **automatic policy, enabled by default for new
+repositories**: the chunker parameters depend on the file's size, which
+is stable across backup runs, so identical files are always split the
+same way and deduplication between snapshots keeps working:
+
+| file size     | chunker parameters              |
+|---------------|---------------------------------|
+| below 64 KiB  | 16 KiB–256 KiB, average 32 KiB  |
+| below 1 MiB   | 32 KiB–512 KiB, average 64 KiB  |
+| 1 MiB and up  | the repository's base parameters |
+
+A size class is only used when it is finer than the base parameters, so
+a repository initialized with `--chunker-avg-bits 15` or lower (already
+as fine as the smallest class) ignores the policy entirely. The policy
+can be turned off with `--no-chunker-size-classes`; the flag is also
+copied by `--copy-chunker-params`. Existing repositories are unaffected
+(the flag is stored in the repository config and absent by default).
+
 ## Quick start
 
 Once you've [installed](https://restic.readthedocs.io/en/latest/020_installation.html) restic, start

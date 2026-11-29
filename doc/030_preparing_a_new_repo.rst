@@ -62,6 +62,17 @@ cost of a larger repository index. The options must be given together and
 only apply to new repositories; ``--copy-chunker-params`` copies the chunk
 sizes from the secondary repository together with the polynomial.
 
+New repositories of this fork also enable an automatic chunk size class
+policy by default: files below 64 KiB are chunked with 16 KiB to 256 KiB
+(average 32 KiB) and files below 1 MiB with 32 KiB to 512 KiB (average
+64 KiB), so that a few modified bytes do not invalidate the whole file.
+The decision depends only on the file size, which is stable across backup
+runs, so deduplication between snapshots is not affected. A size class is
+only applied when it is finer than the base parameters configured above,
+and the policy can be disabled with ``--no-chunker-size-classes`` (the
+state of the policy is stored in the repository config and copied by
+``--copy-chunker-params``).
+
 The below table shows which restic version is required to use a certain
 repository version, as well as notable features introduced in the various
 versions.

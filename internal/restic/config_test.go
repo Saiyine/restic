@@ -76,13 +76,15 @@ func TestCreateConfigChunkerParams(t *testing.T) {
 	rtest.Equals(t, uint(0), cfg.ChunkerMinSize)
 	rtest.Equals(t, uint(0), cfg.ChunkerMaxSize)
 	rtest.Equals(t, 0, cfg.ChunkerAverageBits)
+	rtest.Equals(t, false, cfg.ChunkerSizeClasses)
 
-	params := restic.ChunkerParams{MinSize: 64 << 10, MaxSize: 1 << 20, AverageBits: 17}
+	params := restic.ChunkerParams{MinSize: 64 << 10, MaxSize: 1 << 20, AverageBits: 17, SizeClasses: true}
 	cfg, err = restic.CreateConfig(restic.MaxRepoVersion, &pol, params)
 	rtest.OK(t, err)
 	rtest.Equals(t, params.MinSize, cfg.ChunkerMinSize)
 	rtest.Equals(t, params.MaxSize, cfg.ChunkerMaxSize)
 	rtest.Equals(t, params.AverageBits, cfg.ChunkerAverageBits)
+	rtest.Equals(t, true, cfg.ChunkerSizeClasses)
 
 	// the parameters survive a JSON round-trip...
 	b, err := json.Marshal(cfg)
@@ -101,6 +103,8 @@ func TestCreateConfigChunkerParams(t *testing.T) {
 	rtest.OK(t, err)
 	rtest.Assert(t, !bytes.Contains(b0, []byte("chunker_min_size")),
 		"zero chunker params must be omitted from the JSON, got %s", b0)
+	rtest.Assert(t, !bytes.Contains(b0, []byte("chunker_size_classes")),
+		"the size class policy must be omitted from the JSON when disabled, got %s", b0)
 
 	// invalid combinations are rejected
 	invalid := []restic.ChunkerParams{

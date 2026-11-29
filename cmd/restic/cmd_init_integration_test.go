@@ -12,13 +12,18 @@ import (
 	rtest "github.com/restic/restic/internal/test"
 )
 
+// testRunInit initializes the test repository. The automatic chunk size
+// class policy is disabled, so that the chunking of the test fixtures stays
+// the upstream one and tests that assert exact blob counts remain
+// deterministic; the policy itself is covered by the A14 tests, which
+// enable it explicitly.
 func testRunInit(t testing.TB, gopts global.Options) {
 	repository.TestUseLowSecurityKDFParameters(t)
 	restic.TestDisableCheckPolynomial(t)
 	repository.TestSetLockTimeout(t, 0)
 
 	err := withTermStatus(t, gopts, func(ctx context.Context, gopts global.Options) error {
-		return runInit(ctx, InitOptions{}, gopts, nil, gopts.Term)
+		return runInit(ctx, InitOptions{NoChunkerSizeClasses: true}, gopts, nil, gopts.Term)
 	})
 	rtest.OK(t, err)
 	t.Logf("repository initialized at %v", gopts.Repo)
