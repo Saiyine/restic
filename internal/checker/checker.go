@@ -204,12 +204,18 @@ func (c *Checker) Structure(ctx context.Context, p restic.Counter, errChan chan<
 func (c *Checker) checkTree(id restic.ID, tree data.TreeNodeIterator) (errs []error) {
 	debug.Log("checking tree %v", id)
 
-	for item := range tree {
-		if item.Error != nil {
-			errs = append(errs, &Error{TreeID: id, Err: errors.Errorf("failed to decode tree %v: %w", id, item.Error)})
+	for item := range data.EnforceTreeOrder(tree) {
+		if errors.Is(item.Error, data.ErrTreeNotOrdered) {
+			errs = append(errs, &Error{TreeID: id, Err: item.Error})
+		} else if item.Error != nil {
+			errs = append(errs, &Error{TreeID: id, Err: errors.Errorf("failed to decode tree %v: %v", id, item.Error)})
 			break
 		}
+
 		node := item.Node
+		if node == nil {
+			continue
+		}
 		switch node.Type {
 		case data.NodeTypeFile:
 			if node.Content == nil {
@@ -285,15 +291,18 @@ func (c *Checker) UnusedBlobs(ctx context.Context) (blobs restic.BlobHandles, er
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	err = c.repo.ListBlobs(ctx, func(blob restic.PackBlob) {
+	for blob := range c.repo.ListBlobs() {
+		if err := ctx.Err(); err != nil {
+			return blobs, err
+		}
 		h := blob.Handle()
 		if !c.blobRefs.M.Has(h) {
 			debug.Log("blob %v not referenced", h)
 			blobs = append(blobs, h)
 		}
-	})
+	}
 
-	return blobs, err
+	return blobs, nil
 }
 
 // ReadPacks wraps repository.ReadPacks:

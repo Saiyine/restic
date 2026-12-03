@@ -68,6 +68,36 @@ func NewTreeNodeIterator(rd io.Reader) (TreeNodeIterator, error) {
 	}, nil
 }
 
+// EnforceTreeOrder wraps a TreeNodeIterator to only yield nodes in strictly
+// increasing name order. Out of order items are returned with a ErrTreeNotOrdered
+// error, which will not terminate the iterator.
+func EnforceTreeOrder(tree TreeNodeIterator) TreeNodeIterator {
+	return func(yield func(NodeOrError) bool) {
+		var lastName string
+		for item := range tree {
+			if item.Error != nil {
+				if !yield(item) {
+					return
+				}
+				// let `tree` decide whether errors stop the iterator
+				continue
+			}
+			node := item.Node
+			if node.Name <= lastName {
+				err := fmt.Errorf("current node %q, last %q: %w", node.Name, lastName, ErrTreeNotOrdered)
+				if !yield(NodeOrError{Node: node, Error: err}) {
+					return
+				}
+				continue
+			}
+			lastName = node.Name
+			if !yield(item) {
+				return
+			}
+		}
+	}
+}
+
 func (t *treeIterator) init() error {
 	// A tree is expected to be encoded as a JSON object with a single key "nodes".
 	// However, for future-proofness, we allow unknown keys before and after the "nodes" key.
@@ -272,7 +302,9 @@ func (builder *TreeJSONBuilder) AddNode(node *Node) error {
 	}
 	builder.lastName = node.Name
 
-	val, err := json.Marshal(node)
+	// Call MarshalJSON directly: json.Marshal would only validate and copy its
+	// output, which is already compact.
+	val, err := node.MarshalJSON()
 	if err != nil {
 		return err
 	}
@@ -311,22 +343,22 @@ func FindTreeDirectory(ctx context.Context, repo restic.BlobLoader, id *restic.I
 		subfolder = path.Join(subfolder, name)
 		tree, err := LoadTree(ctx, repo, *id)
 		if err != nil {
-			return nil, fmt.Errorf("path %s: %w", subfolder, err)
+			return nil, fmt.Errorf("path %q: %w", subfolder, err)
 		}
 		finder := NewTreeFinder(tree)
 		node, err := finder.Find(name)
 		finder.Close()
 		if err != nil {
-			return nil, fmt.Errorf("path %s: %w", subfolder, err)
+			return nil, fmt.Errorf("path %q: %w", subfolder, err)
 		}
 		if node == nil {
 			if runtime.GOOS == "windows" && strings.Contains(dir, "\\") {
-				return nil, fmt.Errorf("path %s: not found; subfolder syntax currently requires forward slashes; check the output of `restic ls` for valid paths", subfolder)
+				return nil, fmt.Errorf("path %q: not found; subfolder syntax currently requires forward slashes; check the output of `restic ls` for valid paths", subfolder)
 			}
-			return nil, fmt.Errorf("path %s: not found", subfolder)
+			return nil, fmt.Errorf("path %q: not found", subfolder)
 		}
 		if node.Type != NodeTypeDir || node.Subtree == nil {
-			return nil, fmt.Errorf("path %s: not a directory", subfolder)
+			return nil, fmt.Errorf("path %q: not a directory", subfolder)
 		}
 		id = node.Subtree
 	}

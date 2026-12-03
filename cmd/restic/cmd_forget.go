@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sort"
 	"strconv"
 	"sync"
 
@@ -279,7 +280,7 @@ func runForget(ctx context.Context, opts ForgetOptions, pruneOptions PruneOption
 			keep, remove, reasons := data.ApplyPolicy(snapshotGroup, policy)
 
 			if !policy.Empty() && len(keep) == 0 {
-				return fmt.Errorf("refusing to delete last snapshot of snapshot group \"%v\"", key.String())
+				return fmt.Errorf("refusing to delete last snapshot of snapshot group [%s]", key.String())
 			}
 			if len(keep) != 0 && !gopts.Quiet && !gopts.JSON {
 				printer.P("keep %d snapshots:\n", len(keep))
@@ -361,6 +362,13 @@ func runForget(ctx context.Context, opts ForgetOptions, pruneOptions PruneOption
 	}
 
 	return nil
+}
+
+// PrintSnapshots prints a text table of the snapshots in list to stdout.
+// The list is sorted so that the newest snapshot is listed last.
+func PrintSnapshots(stdout io.Writer, list data.Snapshots, reasons []data.KeepReason, compact bool) error {
+	sort.Stable(sort.Reverse(list))
+	return printSnapshotsTable(stdout, list, reasons, compact)
 }
 
 // ForgetGroup helps to print what is forgotten in JSON.

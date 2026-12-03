@@ -106,6 +106,61 @@ func TestNodeComparison(t *testing.T) {
 	rtest.Assert(t, !node.Equals(n2), "nodes are equal")
 }
 
+func TestEnforceTreeOrder(t *testing.T) {
+	nodes := func(names ...string) data.TreeNodeIterator {
+		return func(yield func(data.NodeOrError) bool) {
+			for _, name := range names {
+				if !yield(data.NodeOrError{Node: &data.Node{Name: name}}) {
+					return
+				}
+			}
+		}
+	}
+	collect := func(it data.TreeNodeIterator) (names []string, errs []error) {
+		t.Helper()
+		for item := range it {
+			if item.Error != nil {
+				errs = append(errs, item.Error)
+				rtest.Assert(t, item.Node != nil, "unordered item has no node: %v", item.Error)
+				continue
+			}
+			names = append(names, item.Node.Name)
+		}
+		return names, errs
+	}
+
+	names, errs := collect(data.EnforceTreeOrder(nodes("a", "m", "z")))
+	rtest.Equals(t, []string{"a", "m", "z"}, names)
+	rtest.Assert(t, len(errs) == 0, "unexpected errors: %v", errs)
+
+	names, errs = collect(data.EnforceTreeOrder(nodes("m", "a", "z", "m")))
+	rtest.Equals(t, []string{"m", "z"}, names)
+	rtest.Equals(t, 2, len(errs))
+	rtest.Assert(t, errors.Is(errs[0], data.ErrTreeNotOrdered), "wrong error %v", errs[0])
+	rtest.Assert(t, errors.Is(errs[1], data.ErrTreeNotOrdered), "wrong error %v", errs[1])
+
+	var got []string
+	var decode error
+	for item := range data.EnforceTreeOrder(slices.Values([]data.NodeOrError{
+		{Node: &data.Node{Name: "b"}},
+		{Node: &data.Node{Name: "a"}},
+		{Error: errors.New("decode")},
+		{Node: &data.Node{Name: "z"}},
+	})) {
+		if item.Error != nil && !errors.Is(item.Error, data.ErrTreeNotOrdered) {
+			decode = item.Error
+			// continue here to ensure that "z" is yieled even after an error
+			continue
+		}
+		if item.Error != nil {
+			continue
+		}
+		got = append(got, item.Node.Name)
+	}
+	rtest.Equals(t, []string{"b", "z"}, got)
+	rtest.Assert(t, decode != nil && decode.Error() == "decode", "missing decode error, got %v", decode)
+}
+
 func TestEmptyLoadTree(t *testing.T) {
 	repo := repository.TestRepository(t)
 
@@ -190,7 +245,7 @@ func BenchmarkBuildTree(b *testing.B) {
 	nodes := make([]data.Node, size)
 	for i := range nodes {
 		// Archiver.SaveTree inputs in sorted order, so do that here too.
-		nodes[i].Name = strconv.Itoa(i)
+		nodes[i].Name = fmt.Sprintf("%03d", i)
 	}
 
 	b.ResetTimer()
@@ -416,8 +471,8 @@ func TestFindTreeDirectory(t *testing.T) {
 		{"", restic.TestParseID("8804a5505fc3012e7d08b2843e9bda1bf3dc7644f64b542470340e1b4059f09f"), nil},
 		{"/", restic.TestParseID("8804a5505fc3012e7d08b2843e9bda1bf3dc7644f64b542470340e1b4059f09f"), nil},
 		{".", restic.TestParseID("8804a5505fc3012e7d08b2843e9bda1bf3dc7644f64b542470340e1b4059f09f"), nil},
-		{"..", restic.ID{}, errors.New("path ..: not found")},
-		{"file-1", restic.ID{}, errors.New("path file-1: not a directory")},
+		{"..", restic.ID{}, errors.New(`path "..": not found`)},
+		{"file-1", restic.ID{}, errors.New(`path "file-1": not a directory`)},
 		{"dir-7", restic.TestParseID("1af51eb70cd4457d51db40d649bb75446a3eaa29b265916d411bb7ae971d4849"), nil},
 		{"/dir-7", restic.TestParseID("1af51eb70cd4457d51db40d649bb75446a3eaa29b265916d411bb7ae971d4849"), nil},
 		{"dir-7/", restic.TestParseID("1af51eb70cd4457d51db40d649bb75446a3eaa29b265916d411bb7ae971d4849"), nil},
@@ -436,6 +491,10 @@ func TestFindTreeDirectory(t *testing.T) {
 
 	_, err := data.FindTreeDirectory(context.TODO(), repo, nil, "")
 	rtest.Assert(t, err != nil, "missing error on null tree id")
+
+	_, err = data.FindTreeDirectory(context.TODO(), repo, sn.Tree, "a\nb")
+	rtest.Assert(t, err != nil && strings.Contains(err.Error(), strconv.Quote("a\nb")),
+		"hostile path was not quoted: %v", err)
 }
 
 func TestFindTreeDirectoryWindowsBackslashHint(t *testing.T) {
@@ -449,7 +508,7 @@ func TestFindTreeDirectoryWindowsBackslashHint(t *testing.T) {
 		rtest.Assert(t, strings.Contains(err.Error(), "forward slashes"),
 			"expected backslash hint on Windows, got %v", err)
 	} else {
-		rtest.Assert(t, err.Error() == `path missing\path: not found`,
+		rtest.Assert(t, err.Error() == `path "missing\\path": not found`,
 			"unexpected err: %v", err)
 	}
 }
