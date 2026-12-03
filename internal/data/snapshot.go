@@ -11,6 +11,7 @@ import (
 
 	"github.com/restic/restic/internal/debug"
 	"github.com/restic/restic/internal/restic"
+	"github.com/restic/restic/internal/ui"
 )
 
 // Snapshot is the state of a resource at one point in time.
@@ -119,7 +120,7 @@ func ForAllSnapshots(ctx context.Context, be restic.Lister, loader restic.Loader
 
 func (sn Snapshot) String() string {
 	return fmt.Sprintf("snapshot %s of %v at %s by %s@%s",
-		sn.id.Str(), sn.Paths, sn.Time, sn.Username, sn.Hostname)
+		sn.id.Str(), ui.QuoteSlice(sn.Paths), sn.Time, ui.Quote(sn.Username), ui.Quote(sn.Hostname))
 }
 
 // ID returns the snapshot's ID.
@@ -178,11 +179,15 @@ func (sn *Snapshot) hasTag(tag string) bool {
 	return slices.Contains(sn.Tags, tag)
 }
 
-// HasTags returns true if the snapshot has all the tags in l.
+// HasTags returns true if the snapshot has all the tags in l. The empty tag
+// only matches a snapshot without any tags.
 func (sn *Snapshot) HasTags(l []string) bool {
 	for _, tag := range l {
-		if tag == "" && len(sn.Tags) == 0 {
-			return true
+		if tag == "" {
+			if len(sn.Tags) != 0 {
+				return false
+			}
+			continue // Continue here to ensure that any other tag in `l` will result in no match.
 		}
 		if !sn.hasTag(tag) {
 			return false

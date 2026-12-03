@@ -159,7 +159,7 @@ func (s *statefulOutput) PrintPatternJSON(path string, node *data.Node) {
 	if s.hits > 0 {
 		_, _ = s.stdout.Write([]byte(","))
 	}
-	_, _ = s.stdout.Write(b)
+	_, _ = io.WriteString(s.stdout, ui.EscapeControls(string(b)))
 	s.hits++
 }
 
@@ -171,7 +171,7 @@ func (s *statefulOutput) PrintPatternNormal(path string, node *data.Node) {
 		s.oldsn = s.newsn
 		s.printer.P("Found matching entries in snapshot %s from %s", s.oldsn.ID().Str(), s.oldsn.Time.Local().Format(global.TimeFormat))
 	}
-	s.printer.S(formatNode(path, node, s.ListLong, s.HumanReadable))
+	s.printer.S("%s", formatNode(path, node, s.ListLong, s.HumanReadable))
 }
 
 func (s *statefulOutput) PrintPattern(path string, node *data.Node) {
@@ -210,17 +210,17 @@ func (s *statefulOutput) PrintObjectJSON(kind, id, nodepath, treeID string, sn *
 	if s.hits > 0 {
 		_, _ = s.stdout.Write([]byte(","))
 	}
-	_, _ = s.stdout.Write(b)
+	_, _ = io.WriteString(s.stdout, ui.EscapeControls(string(b)))
 	s.hits++
 }
 
 func (s *statefulOutput) PrintObjectNormal(kind, id, nodepath, treeID string, sn *data.Snapshot) {
 	s.printer.S("Found %s %s", kind, id)
 	if kind == "blob" {
-		s.printer.S(" ... in file %s", nodepath)
+		s.printer.S(" ... in file %s", ui.Quote(nodepath))
 		s.printer.S("     (tree %s)", treeID)
 	} else {
-		s.printer.S(" ... path %s", nodepath)
+		s.printer.S(" ... path %s", ui.Quote(nodepath))
 	}
 	s.printer.S(" ... in snapshot %s (%s)", sn.ID().Str(), sn.Time.Local().Format(global.TimeFormat))
 }
@@ -506,7 +506,10 @@ func (f *Finder) indexPacksToBlobs(ctx context.Context, packIDs map[string]struc
 
 	// remember which packs were found in the index
 	indexPackIDs := make(map[string]struct{})
-	err := f.repo.ListBlobs(wctx, func(pb restic.PackBlob) {
+	for pb := range f.repo.ListBlobs() {
+		if err := wctx.Err(); err != nil {
+			return nil, err
+		}
 		packID := pb.PackID()
 		idStr := packID.String()
 		// keep entry in packIDs as Each() returns individual index entries
@@ -525,9 +528,6 @@ func (f *Finder) indexPacksToBlobs(ctx context.Context, packIDs map[string]struc
 			f.addBlobHandle(pb.Handle())
 			indexPackIDs[idStr] = struct{}{}
 		}
-	})
-	if err != nil {
-		return nil, err
 	}
 
 	for id := range indexPackIDs {
